@@ -1,0 +1,51 @@
+# Composer
+/vendor/
+composer.lock
+
+# Laravel
+/storage/
+/bootstrap/cache/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+storage/logs/
+storage/mpesa-logs/
+
+# Environment
+.env
+.env.backup
+.env.production
+
+# Backups
+storage/backups/
+
+# Node
+/node_modules/
+npm-debug.log
+yarn-error.log
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Test files
+phpunit.xml
+.phpunit.result.cache
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*~
+
+# Package specific
+test-results/
+coverage/

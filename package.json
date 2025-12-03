@@ -1,0 +1,29 @@
+{
+  "name": "mpesa-fuliza-integration",
+  "version": "1.0.0",
+  "description": "M-Pesa Fuliza payment integration package for UltimatePOS",
+  "main": "install-mpesa-fuliza.php",
+  "scripts": {
+    "export": "php export-current-files.php",
+    "install": "php install-mpesa-fuliza.php",
+    "package": "npm run export && tar -czf mpesa-fuliza-package.tar.gz files/ install-mpesa-fuliza.php README.md CHANGELOG.md",
+    "zip": "npm run export && powershell Compress-Archive -Path files/,install-mpesa-fuliza.php,README.md,CHANGELOG.md -DestinationPath mpesa-fuliza-package.zip -Force"
+  },
+  "keywords": [
+    "mpesa",
+    "fuliza",
+    "safaricom",
+    "payment",
+    "ultimatepos",
+    "laravel"
+  ],
+  "author": "UltimatePOS Developer",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/mpesa-fuliza-package.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yourusername/mpesa-fuliza-package/issues"
+  }
+}

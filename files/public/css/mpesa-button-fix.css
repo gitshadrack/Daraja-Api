@@ -1,0 +1,13 @@
+/* Force M-Pesa button to be orange */
+.mpesa-express-button {
+    background-color: #E7A500 !important;
+    color: white !important;
+}
+
+.mpesa-express-button:hover {
+    background-color: #cc9200 !important;
+}
+
+.mpesa-express-button i {
+    color: white !important;
+}
