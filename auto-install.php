@@ -35,7 +35,7 @@ ini_set('display_errors', '1');
 
 $startedAt = microtime(true);
 $packageDir = __DIR__;
-$baseDir = dirname($packageDir);
+$baseDir = getcwd(); // Use current working directory as the target Laravel project
 
 // ---- Args / Options ----
 $longopts = [
@@ -86,6 +86,15 @@ function safe_copy($src, $dst, $dryRun = false) {
     $dstDir = dirname($dst);
     ensure_dir($dstDir);
     if ($dryRun) return true;
+    
+    // Create backup if destination exists and no backup exists yet
+    if (file_exists($dst)) {
+        $backup = $dst . '.bak';
+        if (!file_exists($backup)) {
+            copy($dst, $backup);
+        }
+    }
+    
     return @copy($src, $dst);
 }
 
@@ -165,6 +174,7 @@ $files = [
     'resources/views/sale_pos/partials/pos_form_actions.blade.php',
     'resources/views/report/mpesa_report.blade.php',
     'resources/views/mpesa/settings.blade.php',
+    'resources/views/business/partials/settings_mpesa.blade.php',
 ];
 $installed = 0;
 foreach ($files as $file) {
@@ -293,6 +303,108 @@ if ($ADD_ROUTES) {
     info("\n🛣️  Skipping routes (--add-routes=0)");
 }
 
+// Add M-Pesa report to sidebar menu
+info("\n📋 Adding M-Pesa report to sidebar menu...");
+$sidebarFile = $baseDir . '/app/Http/Middleware/AdminSidebarMenu.php';
+if (file_exists($sidebarFile)) {
+    $sidebarContent = file_get_contents($sidebarFile);
+    
+    // Check if M-Pesa report menu already exists
+    if (strpos($sidebarContent, 'getMpesaReport') !== false) {
+        info("  ℹ️  M-Pesa report already in sidebar menu");
+    } else {
+        // Find the sell payment report line to insert after it
+        $pattern = '/([\s]*\$sub->url\(\s*\n?\s*action\(\[\\\\App\\\\Http\\\\Controllers\\\\ReportController::class,\s*[\'"]sellPaymentReport[\'"]\]\),\s*\n?\s*__\([\'"]lang_v1\.sell_payment_report[\'"]\),\s*\n?\s*\[[^\]]*\]\s*\n?\s*\);)/';
+        
+        if (preg_match($pattern, $sidebarContent, $matches)) {
+            $mpesaMenuItem = "\n\n                            \$sub->url(\n" .
+                           "                                action([\\App\\Http\\Controllers\\ReportController::class, 'getMpesaReport']),\n" .
+                           "                                __('lang_v1.mpesa_report'),\n" .
+                           "                                ['icon' => '', 'active' => request()->segment(2) == 'mpesa-report']\n" .
+                           "                            );";
+            
+            $replacement = $matches[0] . $mpesaMenuItem;
+            $newContent = preg_replace($pattern, $replacement, $sidebarContent, 1);
+            
+            if ($newContent && $newContent !== $sidebarContent) {
+                if ($DRY_RUN) {
+                    info("  ✓ (dry-run) Would add M-Pesa report menu item");
+                } else {
+                    // Create backup
+                    $backupFile = $sidebarFile . '.bak';
+                    if (!file_exists($backupFile)) {
+                        copy($sidebarFile, $backupFile);
+                    }
+                    
+                    if (file_put_contents($sidebarFile, $newContent)) {
+                        info("  ✓ M-Pesa report added to sidebar menu");
+                    } else {
+                        warn("  ⚠️  Failed to update sidebar menu");
+                    }
+                }
+            } else {
+                warn("  ⚠️  Could not modify sidebar content");
+            }
+        } else {
+            warn("  ⚠️  Could not find sell payment report section in sidebar");
+        }
+    }
+} else {
+    warn("  ⚠️  AdminSidebarMenu.php not found");
+}
+
+// Add M-Pesa tab to business settings
+info("\n⚙️  Adding M-Pesa to business settings...");
+$settingsFile = $baseDir . '/resources/views/business/settings.blade.php';
+if (file_exists($settingsFile)) {
+    $settingsContent = file_get_contents($settingsFile);
+    
+    // Check if M-Pesa tab already exists (check for include, not just text)
+    if (strpos($settingsContent, "include('business.partials.settings_mpesa')") !== false) {
+        info("  ℹ️  M-Pesa already in business settings");
+    } else {
+        // Add M-Pesa to tab menu (after Modules)
+        $menuPattern = '/(<a href="#" class="list-group-item text-center[^>]*>@lang\([\'"]lang_v1\.modules[\'"]\)<\/a>)/';
+        if (preg_match($menuPattern, $settingsContent, $matches)) {
+            $mpesaMenuItem = $matches[0] . "\n                    <a href=\"#\" class=\"list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base\">M-Pesa</a>";
+            $newContent = preg_replace($menuPattern, $mpesaMenuItem, $settingsContent, 1);
+            
+            // Add M-Pesa tab content (BEFORE settings_custom_labels to match menu order)
+            $contentPattern = '/(@include\([\'"]business\.partials\.settings_modules[\'"]\)[^\n]*\n[^\n]*<!--[^>]*-->[^\n]*\n)(\s*)(@include\([\'"]business\.partials\.settings_custom_labels[\'"]\))/';
+            if (preg_match($contentPattern, $newContent, $matches2)) {
+                $mpesaTabContent = $matches2[1] . $matches2[2] . "@include('business.partials.settings_mpesa')\n" . $matches2[2] . $matches2[3];
+                $newContent = preg_replace($contentPattern, $mpesaTabContent, $newContent, 1);
+                
+                if ($newContent && $newContent !== $settingsContent) {
+                    if ($DRY_RUN) {
+                        info("  ✓ (dry-run) Would add M-Pesa to business settings");
+                    } else {
+                        // Create backup
+                        $backupFile = $settingsFile . '.bak';
+                        if (!file_exists($backupFile)) {
+                            copy($settingsFile, $backupFile);
+                        }
+                        
+                        if (file_put_contents($settingsFile, $newContent)) {
+                            info("  ✓ M-Pesa tab added to business settings");
+                        } else {
+                            warn("  ⚠️  Failed to update business settings");
+                        }
+                    }
+                } else {
+                    warn("  ⚠️  Could not modify settings content");
+                }
+            } else {
+                warn("  ⚠️  Could not find settings_modules/custom_labels section");
+            }
+        } else {
+            warn("  ⚠️  Could not find modules menu item");
+        }
+    }
+} else {
+    warn("  ⚠️  business/settings.blade.php not found");
+}
+
 // Run migration
 if ($SKIP_MIGRATE) {
     info("\n🚀 Skipping migration (--skip-migrate)");
@@ -331,6 +443,13 @@ if (strpos($envContent, 'MPESA_CONSUMER_KEY') === false) {
 info("\n🧩 Ensuring mpesa.js, M-Pesa CSS, and M-Pesa modal in POS view...");
 $posCreateView = $baseDir . '/resources/views/sale_pos/create.blade.php';
 if (file_exists($posCreateView)) {
+    // Create backup if not exists
+    $posCreateBackup = $posCreateView . '.bak';
+    if (!file_exists($posCreateBackup)) {
+        copy($posCreateView, $posCreateBackup);
+        info("  ✓ Created backup: sale_pos/create.blade.php.bak");
+    }
+    
     $content = file_get_contents($posCreateView);
     $modified = false;
     
@@ -437,25 +556,109 @@ info("\n🛠️  Ensuring 'mpesa' payment type exists...");
 $utilFile = $baseDir . '/app/Utils/Util.php';
 if (file_exists($utilFile)) {
     $util = file_get_contents($utilFile);
-    if (strpos($util, "'mpesa'") === false) {
-        // Try to insert before 'other' => label
-        $pattern = "/'bank_transfer'\s*=>\s*[^,]+,\s*\n\s*'other'/";
-        if (preg_match($pattern, $util, $m, PREG_OFFSET_CAPTURE)) {
-            $insert = "\n            'mpesa' => __('lang_v1.mpesa', [], null) ?: 'M-Pesa',";
-            $pos = $m[0][1];
-            $new = substr($util, 0, $pos) . str_replace("\n\n", "\n", "\n            'bank_transfer' => __('lang_v1.bank_transfer')," . $insert . "\n            'other'") . substr($util, $pos + strlen($m[0][0]));
-            // Fallback: simple replace of the bank_transfer line
-            $new = str_replace(
-                "'bank_transfer' => __('lang_v1.bank_transfer'),\n            'other'",
-                "'bank_transfer' => __('lang_v1.bank_transfer'),\n            'mpesa' => __('lang_v1.mpesa', [], null) ?: 'M-Pesa',\n            'other'",
+    
+    // Create backup before modification
+    if (!$DRY_RUN && !file_exists($utilFile . '.bak')) {
+        copy($utilFile, $utilFile . '.bak');
+    }
+    
+    if (strpos($util, "'mpesa'") === false && strpos($util, '"mpesa"') === false) {
+        $modified = false;
+        
+        // Method 1: Single-line array format (most common in older Laravel)
+        $singleLinePattern = "/'bank_transfer'\s*=>\s*__\('lang_v1\.bank_transfer'\)\s*,\s*'other'\s*=>\s*__\('lang_v1\.other'\)/";
+        if (preg_match($singleLinePattern, $util)) {
+            $new = preg_replace(
+                $singleLinePattern,
+                "'bank_transfer' => __('lang_v1.bank_transfer'), 'mpesa' => __('lang_v1.mpesa', [], null) ?: 'M-Pesa', 'other' => __('lang_v1.other')",
                 $util
             );
-            if (!$DRY_RUN) file_put_contents($utilFile, $new, LOCK_EX);
-            info("  ✓ Added 'mpesa' to Util::payment_types()");
-            [$urc, $uout, $uerr] = run_cmd('php -l ' . escapeshellarg($utilFile));
-            if ($urc !== 0) warn("  ⚠️  Util.php lint failed; please review changes");
-        } else {
-            warn("  ⚠️  Could not locate payment_types array to inject 'mpesa'");
+            if ($new !== $util) {
+                if (!$DRY_RUN) {
+                    file_put_contents($utilFile, $new, LOCK_EX);
+                }
+                info("  ✓ Added 'mpesa' to Util::payment_types() (single-line format)");
+                $modified = true;
+                
+                // Verify PHP syntax
+                [$urc, $uout, $uerr] = run_cmd('php -l ' . escapeshellarg($utilFile));
+                if ($urc !== 0) {
+                    warn("  ⚠️  PHP syntax error after modification. Restoring backup...");
+                    if (file_exists($utilFile . '.bak')) {
+                        copy($utilFile . '.bak', $utilFile);
+                    }
+                } else {
+                    info("  ✓ PHP syntax validated");
+                }
+            }
+        }
+        
+        if (!$modified) {
+            // Method 2: Multi-line format with proper spacing
+            $patterns = [
+                // Pattern 1: Multi-line with newlines
+                "/'bank_transfer'\s*=>\s*__\([^)]+\)\s*,\s*\n\s*'other'/s" => "'bank_transfer' => __('lang_v1.bank_transfer'),\n            'mpesa' => __('lang_v1.mpesa', [], null) ?: 'M-Pesa',\n            'other'",
+                
+                // Pattern 2: Inline with spaces
+                "/'bank_transfer'\s*=>\s*__\([^)]+\)\s*,\s*'other'/s" => "'bank_transfer' => __('lang_v1.bank_transfer'), 'mpesa' => __('lang_v1.mpesa', [], null) ?: 'M-Pesa', 'other'",
+            ];
+            
+            foreach ($patterns as $pattern => $replacement) {
+                if (preg_match($pattern, $util)) {
+                    $new = preg_replace($pattern, $replacement, $util);
+                    if ($new !== $util) {
+                        if (!$DRY_RUN) {
+                            file_put_contents($utilFile, $new, LOCK_EX);
+                        }
+                        info("  ✓ Added 'mpesa' to Util::payment_types()");
+                        $modified = true;
+                        
+                        // Verify PHP syntax
+                        [$urc, $uout, $uerr] = run_cmd('php -l ' . escapeshellarg($utilFile));
+                        if ($urc !== 0) {
+                            warn("  ⚠️  PHP syntax error after modification. Restoring backup...");
+                            if (file_exists($utilFile . '.bak')) {
+                                copy($utilFile . '.bak', $utilFile);
+                            }
+                        } else {
+                            info("  ✓ PHP syntax validated");
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        
+        if (!$modified) {
+            // Fallback: Try line-by-line search and replace
+            $lines = explode("\n", $util);
+            $found = false;
+            foreach ($lines as $i => $line) {
+                if (preg_match("/'bank_transfer'\s*=>\s*__/", $line) && !preg_match("/'mpesa'/", $line)) {
+                    // Found bank_transfer line without mpesa
+                    // Look for 'other' in next few lines
+                    for ($j = $i; $j < min($i + 5, count($lines)); $j++) {
+                        if (preg_match("/'other'\s*=>/", $lines[$j])) {
+                            // Insert mpesa line before 'other'
+                            $indent = str_repeat(' ', strlen($line) - strlen(ltrim($line)));
+                            $mpesaLine = $indent . "'mpesa' => __('lang_v1.mpesa', [], null) ?: 'M-Pesa',";
+                            array_splice($lines, $j, 0, [$mpesaLine]);
+                            $new = implode("\n", $lines);
+                            if (!$DRY_RUN) {
+                                file_put_contents($utilFile, $new, LOCK_EX);
+                            }
+                            info("  ✓ Added 'mpesa' to Util::payment_types() (line-by-line method)");
+                            $found = true;
+                            break 2;
+                        }
+                    }
+                }
+            }
+            
+            if (!$found) {
+                warn("  ⚠️  Could not locate payment_types array to inject 'mpesa'");
+                warn("  ℹ️  Please manually add 'mpesa' to app/Utils/Util.php payment_types array");
+            }
         }
     } else {
         info("  ℹ️  'mpesa' already present in Util::payment_types()");
@@ -497,6 +700,13 @@ if ($NO_CACHE_CLEAR) {
 info("\n🔧 Verifying POS form actions for M-Pesa button...");
 $posFormActionsFile = $baseDir . '/resources/views/sale_pos/partials/pos_form_actions.blade.php';
 if (file_exists($posFormActionsFile)) {
+    // Create backup if not exists
+    $posFormActionsBackup = $posFormActionsFile . '.bak';
+    if (!file_exists($posFormActionsBackup)) {
+        copy($posFormActionsFile, $posFormActionsBackup);
+        info("  ✓ Created backup: pos_form_actions.blade.php.bak");
+    }
+    
     $content = file_get_contents($posFormActionsFile);
     $modified = false;
     
@@ -529,6 +739,50 @@ if (file_exists($posFormActionsFile)) {
     }
 } else {
     warn("  ⚠️  pos_form_actions.blade.php not found");
+}
+
+// Integrate M-Pesa modal into sell/create.blade.php
+info("\n🛒 Integrating M-Pesa into sell/create page...");
+$sellCreateFile = $baseDir . '/resources/views/sell/create.blade.php';
+if (file_exists($sellCreateFile)) {
+    $sellContent = file_get_contents($sellCreateFile);
+    $modified = false;
+    
+    // Check if modal is already included
+    if (strpos($sellContent, "mpesa_payment_modal") === false) {
+        // Find @stop and add modal include before it
+        if (preg_match('/(@include\([\'"]sale_pos\.partials\.configure_search_modal[\'"]\)[^\n]*\n)(\s*)(@stop)/', $sellContent, $matches)) {
+            $replacement = $matches[1] . "\n" . $matches[2] . "@include('sale_pos.partials.mpesa_payment_modal')\n" . $matches[2] . $matches[3];
+            $sellContent = preg_replace('/(@include\([\'"]sale_pos\.partials\.configure_search_modal[\'"]\)[^\n]*\n)(\s*)(@stop)/', $replacement, $sellContent, 1);
+            $modified = true;
+            info("  ✓ M-Pesa modal added to sell create page");
+        } else {
+            warn("  ⚠️  Could not find @stop marker in sell/create.blade.php");
+        }
+    } else {
+        info("  ℹ️  M-Pesa modal already included in sell create page");
+    }
+    
+    // Check if M-Pesa assets are loaded
+    if (strpos($sellContent, "mpesa.js") === false || strpos($sellContent, "mpesa-button-fix.css") === false) {
+        // Find @section('javascript') and add assets after initial scripts
+        if (preg_match('/(asset\([\'"]js\/product\.js[^\)]*\)\s*}}"><\/script>)/', $sellContent, $matches)) {
+            $assetsCode = "\n        <link rel=\"stylesheet\" href=\"{{ asset('css/mpesa-button-fix.css') }}\">\n        <script src=\"{{ asset('js/mpesa.js?v=' . \$asset_v) }}\"></script>";
+            $sellContent = preg_replace('/(asset\([\'"]js\/product\.js[^\)]*\)\s*}}"><\/script>)/', $matches[0] . $assetsCode, $sellContent, 1);
+            $modified = true;
+            info("  ✓ M-Pesa assets added to sell create page");
+        } else {
+            warn("  ⚠️  Could not find javascript section in sell/create.blade.php");
+        }
+    } else {
+        info("  ℹ️  M-Pesa assets already loaded in sell create page");
+    }
+    
+    if ($modified && !$DRY_RUN) {
+        file_put_contents($sellCreateFile, $sellContent);
+    }
+} else {
+    warn("  ⚠️  sell/create.blade.php not found");
 }
 
 // Verify mpesa.js contains runtime guard logic
@@ -600,6 +854,8 @@ echo "  • $installed core files\n";
 echo "  • Language translations\n";
 echo "  • Database migration (if not skipped)\n";
 echo "  • .env configuration\n";
+echo "  • Routes (if not skipped)\n";
+echo "  • M-Pesa report in sidebar menu\n";
 echo "\n";
 
 echo "📋 Next Steps:\n";
